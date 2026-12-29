@@ -1,5 +1,13 @@
 #include "mod/Entry.h"
 
+#include "Armor/ArmorSync.h"
+#ifdef LL_PLAT_S
+#include "Components/Components.h"
+#else
+#include "Elytra/Prediction.h"
+#include "Fishing/Client.h"
+#include "Totem/Popup.h"
+#endif
 #include "Config/ConfigManager.h"
 #include "I18n/I18n.h"
 #include "ll/api/mod/RegisterHelper.h"
@@ -40,6 +48,10 @@ bool Entry::load() {
     }
     I18n::getInstance().setLanguage(config.language);
 
+#ifdef LL_PLAT_S
+    // 原版可能在 enable 之前加载行为包。
+    if (!components::install()) return false;
+#endif
     logger.info(tr("mod.loaded"));
     return true;
 }
@@ -47,18 +59,52 @@ bool Entry::load() {
 bool Entry::enable() {
     getSelf().getLogger().debug("Enabling...");
 
+#ifdef LL_PLAT_S
+    if (!components::install()) return false;
+    if (!components::reload()) logger.warn(tr("components.no_world"));
+#endif
+    if (!armor::enable()) {
+        logger.error(tr("armor.sync_failed"));
+#ifdef LL_PLAT_S
+        components::stop();
+#endif
+        return false;
+    }
+#ifdef LL_PLAT_C
+    if (!elytra::enablePrediction()) logger.warn(tr("components.elytra_prediction_error"));
+    else if (!fishing::enable()) logger.warn(tr("components.fishing_visual_error"));
+    if (!totem_popup::enable()) logger.warn(tr("totem.popup_unavailable"));
+#endif
     logger.info(tr("mod.enabled"));
     return true;
 }
 
 bool Entry::disable() {
     getSelf().getLogger().debug("Disabling...");
+#ifdef LL_PLAT_C
+    fishing::disable();
+    elytra::disablePrediction();
+    totem_popup::disable();
+#endif
+    armor::disable();
+#ifdef LL_PLAT_S
+    components::stop();
+#endif
     logger.info(tr("mod.unloaded"));
     return true;
 }
 
 bool Entry::unload() {
     getSelf().getLogger().debug("Unloading...");
+#ifdef LL_PLAT_C
+    fishing::disable();
+    elytra::disablePrediction();
+    totem_popup::disable();
+#endif
+    armor::disable();
+#ifdef LL_PLAT_S
+    components::stop();
+#endif
     return true;
 }
 

@@ -24,7 +24,7 @@ option("target_type")
     set_values("server", "client")
 option_end()
 
-target("my-mod") 
+target(is_config("target_type", "client") and "lynx_client" or "lynx")
     add_rules("@levibuildscript/linkrule")
     add_rules("@levibuildscript/modpacker")
     if is_plat("windows") then
@@ -52,16 +52,14 @@ target("my-mod")
     set_languages("c++20")
     set_symbols("debug")
     add_headerfiles("src/**.h")
-    add_files("src/**.cpp")
+    add_files("src/mod/*.cpp", "src/Config/*.cpp", "src/I18n/*.cpp")
     add_includedirs("src")
     if is_config("target_type", "server") then
         add_defines("LL_PLAT_S")
-    --  add_includedirs("src-server")
-    --  add_files("src-server/**.cpp")
+        add_files("src/Components/*.cpp", "src-server/**.cpp")
     else
         add_defines("LL_PLAT_C")
-    --  add_includedirs("src-client")
-    --  add_files("src-client/**.cpp")
+        add_files("src-client/**.cpp")
     end
     after_build(function (target)
         local output_dir = path.join(os.projectdir(), "bin", target:name())
