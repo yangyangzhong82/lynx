@@ -3,6 +3,7 @@
 #include "Components/OnHit.h"
 #include "Components/Elytra.h"
 #include "Components/FieldGear.h"
+#include "Components/Shield.h"
 
 #include "mod/Global.h"
 #include "ll/api/service/Bedrock.h"
@@ -230,7 +231,7 @@ bool reload() {
                 && !components["lynx:death_protection"].isObject() && !components["lynx:on_hit"].isObject()
                 && !components["lynx:elytra"].isObject() && !components["lynx:disguise"].isObject()
                 && !components["lynx:firework_boost"].isObject() && !components["lynx:fishing_rod"].isObject()
-                && !components["lynx:grappling_hook"].isObject()) return;
+                && !components["lynx:grappling_hook"].isObject() && !components["lynx:shield"].isObject()) return;
             auto& current = store();
             std::scoped_lock lock(current.mutex);
             auto const key = makeKey(ResourceKind::Item, doc->identifier);
@@ -249,6 +250,7 @@ bool reload() {
     };
     logger.info(tr("components.smash_loaded", countItems("lynx:smash_attack")));
     logger.info(tr("components.toughness_loaded", countItems("lynx:armor_toughness")));
+    logger.info(tr("components.shield_loaded", countItems("lynx:shield")));
     logger.info(tr("components.totem_loaded", countItems("lynx:death_protection")));
     return current.installed;
 }
@@ -288,6 +290,15 @@ bool install() {
         logger.error(tr("components.gear_error"));
         return false;
     }
+    if (!shield::install()) {
+        gear::stop();
+        elytra::stop();
+        on_hit::stop();
+        combat::stop();
+        CustomComponentsResourceHook::unhook();
+        logger.error(tr("components.shield_error"));
+        return false;
+    }
     current.installed = true;
     return true;
 }
@@ -298,6 +309,7 @@ void stop() {
     std::scoped_lock lock(current.mutex);
     if (current.installed) {
         gear::stop();
+        shield::stop();
         elytra::stop();
         on_hit::stop();
         CustomComponentsResourceHook::unhook();

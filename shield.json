@@ -1,0 +1,18 @@
+{
+  "minecraft:shield": {
+    "damage_reduction": 1.0,
+    "angle": 180,
+    "durability_cost": 1,
+    "blocking_delay": 5,
+    "vertical_angle": 180,
+    "knockback_resistance": 1.0,
+    "knockback": 0.5,
+    "movement_speed": 0.3,
+    "max_block_damage": -1,
+    "min_block_damage": 0,
+    "durability_multiplier": 0,
+    "disable_duration": 100,
+    "can_disable": true,
+    "allow_attack": false
+  }
+}

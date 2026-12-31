@@ -263,3 +263,63 @@
   "sound": "random.bow"
 }
 ```
+
+---
+
+## 11. `lynx:shield`（自定义盾牌）
+
+主手或副手持盾并潜行，默认举盾 5 tick 后生效，两手都有盾时优先副手。举盾时立即应用移速和攻击限制，延迟结束后才可抵挡伤害。服务端根据攻击来源和玩家的水平朝向、俯仰角判定。剩余伤害继续参与原版伤害结算。
+
+首次启动会在服务端模组配置目录生成 `shield.json`。修改该文件后重启服务端，删除 `minecraft:shield` 条目可恢复原版规则。自定义盾牌在行为包的 `minecraft:item` → `lynx:components` 下声明 `lynx:shield`，并在 `components` 内配置 `minecraft:allow_off_hand` 与 `minecraft:durability`。翡翠盾的[手持模型和举盾动作](../addons/LynxCombat/LynxCombat_RP/attachables/jade_shield.json)由资源包提供，无需额外客户端模组。
+
+| 字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `damage_reduction` | `1.0` | 格挡减伤比例 `[0, 1]`，受单次抵挡上限约束，`0` 不触发格挡 |
+| `angle` | `180` | 面向攻击来源时可格挡的水平总角度 `[1, 360]` |
+| `vertical_angle` | `180` | 以视线为中心的垂直总角度 `[1, 180]`，`180` 不限制上下方向 |
+| `blocking_delay` | `5` | 举盾后等待的 tick 数 `[0, 72000]`，`0` 立即生效 |
+| `movement_speed` | `0.3` | 相对普通行走速度的倍率 `[0, 1]`。按基础潜行速度 `0.3` 换算，迅捷潜行、药水等效果仍叠加 |
+| `allow_attack` | `false` | 举盾期间是否允许玩家发起近战攻击 |
+| `min_block_damage` | `0` | 触发格挡的最低来伤，低于该值时不减伤、不消耗耐久 |
+| `max_block_damage` | `-1` | 每次最多挡掉的伤害点数，`-1` 不限，`0` 不触发格挡 |
+| `durability_cost` | `1` | 每次成功格挡的固定耐久消耗 `[0, 32767]` |
+| `durability_multiplier` | `0` | 每挡掉 1 点伤害额外消耗的耐久，额外部分向上取整。与固定消耗都为 `0` 时不损耗 |
+| `knockback_resistance` | `1.0` | 抵消本次格挡所受击退的比例 `[0, 1]`，`1` 完全抵消 |
+| `knockback` | `0.5` | 格挡近战攻击时推开攻击者的水平力度 `[0, 10]`，`0` 关闭 |
+| `can_disable` | `true` | 允许具有破盾能力的近战攻击者使盾牌进入冷却 |
+| `disable_duration` | `100` | 破盾冷却 tick 数 `[0, 72000]`，`0` 关闭。原版盾和自定义盾共用冷却，结束后重新计算举盾延迟 |
+
+原版盾和自定义盾使用同一套字段。旧配置缺少的字段按表中默认值处理。实际抵挡量为来伤乘以 `damage_reduction`，再应用 `max_block_damage` 上限。耐久消耗为 `durability_cost + ceil(实际抵挡量 × durability_multiplier)`。
+
+下面的盾牌受到 10 点伤害时，按比例可挡 8 点，上限为 6 点，因此剩余 4 点进入原版结算，消耗 `1 + ceil(6 × 0.25) = 3` 点耐久。
+
+```json
+"lynx:shield": {
+  "damage_reduction": 0.8,
+  "angle": 140,
+  "vertical_angle": 100,
+  "blocking_delay": 3,
+  "movement_speed": 0.5,
+  "allow_attack": false,
+  "min_block_damage": 2,
+  "max_block_damage": 6,
+  "durability_cost": 1,
+  "durability_multiplier": 0.25,
+  "knockback_resistance": 0.8,
+  "knockback": 0.6,
+  "can_disable": true,
+  "disable_duration": 60
+}
+```
+
+原版盾牌数值覆写示例：
+
+```json
+{
+  "minecraft:shield": {
+    "damage_reduction": 0.75,
+    "angle": 160,
+    "durability_cost": 2
+  }
+}
+```

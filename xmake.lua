@@ -65,6 +65,9 @@ target(is_config("target_type", "client") and "lynx_client" or "lynx")
         local output_dir = path.join(os.projectdir(), "bin", target:name())
         os.mkdir(output_dir)
         os.cp(path.join(os.projectdir(), "config.jsonc"), path.join(output_dir, "config.jsonc"))
+        if is_config("target_type", "server") then
+            os.cp(path.join(os.projectdir(), "shield.json"), path.join(output_dir, "shield.json"))
+        end
 
         local lang_src = path.join(os.projectdir(), "lang")
         local lang_dst = path.join(output_dir, "lang")

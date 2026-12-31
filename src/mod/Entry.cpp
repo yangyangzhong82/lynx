@@ -42,6 +42,14 @@ bool Entry::load() {
         std::filesystem::copy_file(defaultConfigPath, configPath);
     }
 
+#ifdef LL_PLAT_S
+    auto shieldConfigPath = getSelf().getConfigDir() / "shield.json";
+    const auto defaultShieldConfigPath = getSelf().getModDir() / "shield.json";
+    if (!std::filesystem::exists(shieldConfigPath) && std::filesystem::exists(defaultShieldConfigPath)) {
+        std::filesystem::copy_file(defaultShieldConfigPath, shieldConfigPath);
+    }
+#endif
+
     if (!ConfigManager::getInstance().load(configPath)) {
         getSelf().getLogger().error(tr("config.load_error"));
         return false;

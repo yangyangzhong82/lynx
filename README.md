@@ -30,6 +30,7 @@
 | `lynx:firework_boost` | 鞘翅推进火箭 | **必需**（否则易回弹） | [jade_rocket.json](addons/LynxCombat/LynxCombat_BP/items/jade_rocket.json) |
 | `lynx:fishing_rod` | 自定义鱼竿与战利品表 | 可选（自定义浮标/鱼线） | [river_rod.json](addons/LynxCombat/LynxCombat_BP/items/river_rod.json) |
 | `lynx:grappling_hook` | 抓钩牵引与拉取实体 | **必需**（牵引玩家时） | [jade_hook.json](addons/LynxCombat/LynxCombat_BP/items/jade_hook.json) |
+| `lynx:shield` | 举盾延迟与移速、水平和垂直格挡角度、减伤与耐久、击退、破盾冷却和举盾攻击 | 翡翠盾模型需资源包 | [jade_shield.json](addons/LynxCombat/LynxCombat_BP/items/jade_shield.json) |
 
 ## 构建
 
@@ -38,10 +39,3 @@ xmake f -m release --target_type=server && xmake   # 服务端 -> bin/lynx
 xmake f -m release --target_type=client && xmake   # 客户端 -> bin/lynx_client
 ```
 
-## 其他文档
-
-- [组件使用说明书](docs/components.md)
-- [LynxCombat 测试包](addons/LynxCombat/README.md)
-- [鱼竿与客户端绘线](docs/fishing-client.md)
-- [数据驱动扩展架构](docs/data-driven-components-architecture.md)
-- [护甲同步研究](docs/client-armor-sync-research.md)
