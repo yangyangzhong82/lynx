@@ -16,6 +16,10 @@
 #include "mc/resources/ResourcePackManager.h"
 #include "mc/world/level/Level.h"
 #include "ll/api/memory/Hook.h"
+#ifdef LL_PLAT_C
+#include "mc/world/actor/Actor.h"
+#include <atomic>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -28,6 +32,9 @@ namespace {
 
 // 补读时保留原始文本，避免预处理先剥离组件。
 thread_local std::string* readingItem = nullptr;
+#ifdef LL_PLAT_C
+std::atomic<Level*> localWorld{};
+#endif
 
 struct Store {
     std::mutex mutex;
@@ -94,12 +101,14 @@ void capture(Json::Value& root, std::string_view path, std::string& stream) {
     auto& fields = (*document->document)["lynx:components"];
     if (!fields.isObject()) return;
 
+#ifdef LL_PLAT_S
     auto fieldCopy = std::make_shared<Json::Value const>(fields);
     {
         auto& current = store();
         std::scoped_lock lock(current.mutex);
         current.values[makeKey(document->kind, document->identifier)] = std::move(fieldCopy);
     }
+#endif
 
     // 扩展字段不交给原版解析器，避免未知字段影响原版资源加载。
     document->document->removeMember("lynx:components");
@@ -120,7 +129,8 @@ LL_TYPE_INSTANCE_HOOK(
     int subpackIndex
 ) {
     auto result = origin(resourceName, resourceStream, subpackIndex);
-    if (!result || readingItem == &resourceStream || !isJsonResource(resourceName.getUtf8StringView())) return result;
+    if (!result || readingItem == &resourceStream || !isJsonResource(resourceName.getUtf8StringView())
+        || resourceStream.find("lynx:components") == std::string::npos) return result;
 
     Json::Value root;
     Json::Reader reader;
@@ -205,9 +215,7 @@ my_mod::elytra::SpeedTable elytraDefinitions() {
     return result;
 }
 
-bool reload() {
-    auto level = ll::service::getLevel();
-    auto* manager = level ? level->getServerResourcePackManager() : nullptr;
+static bool loadItems(ResourcePackManager* manager) {
     if (!manager) return false;
 
     // 补入首次读取时漏掉的战斗物品，保留原版加载时已捕获的定义。
@@ -255,6 +263,50 @@ bool reload() {
     return current.installed;
 }
 
+#ifdef LL_PLAT_C
+bool isServerActor(Actor const& actor) {
+    auto* level = localWorld.load();
+    return level && actor.mLevel == static_cast<ILevel*>(level);
+}
+
+bool hasLocalWorld() { return localWorld.load() != nullptr; }
+
+namespace {
+void resetWorld() {
+    localWorld.store(nullptr);
+    gear::resetWorld();
+    shield::resetWorld();
+    elytra::resetWorld();
+    on_hit::resetWorld();
+    auto& current = store();
+    std::scoped_lock lock(current.mutex);
+    current.values.clear();
+}
+
+// 客户端也会读取资源包预览和远程资源。只从内置服务端实际使用的行为包栈建立索引。
+LL_TYPE_INSTANCE_HOOK(LocalWorldTick, ll::memory::HookPriority::Normal, Level, &Level::$tick, void) {
+    if (!isClientSide() && localWorld.load() != this) {
+        if (auto* manager = getServerResourcePackManager()) {
+            resetWorld();
+            on_hit::loadOverrides();
+            if (loadItems(manager)) localWorld.store(this);
+        }
+    }
+    origin();
+}
+
+LL_TYPE_INSTANCE_HOOK(LocalWorldLeave, ll::memory::HookPriority::Normal, Level, &Level::$dtor, void) {
+    if (localWorld.load() == this) resetWorld();
+    origin();
+}
+} // namespace
+#else
+bool reload() {
+    auto level = ll::service::getLevel();
+    return level && loadItems(level->getServerResourcePackManager());
+}
+#endif
+
 bool install() {
     auto& current = store();
     std::scoped_lock lock(current.mutex);
@@ -299,6 +351,21 @@ bool install() {
         logger.error(tr("components.shield_error"));
         return false;
     }
+#ifdef LL_PLAT_C
+    auto const leaveResult = LocalWorldLeave::hook();
+    auto const worldResult = leaveResult < 0 ? leaveResult : LocalWorldTick::hook();
+    if (worldResult < 0) {
+        logger.error(tr("components.local_world_error", worldResult));
+        if (leaveResult >= 0) LocalWorldLeave::unhook();
+        shield::stop();
+        gear::stop();
+        elytra::stop();
+        on_hit::stop();
+        combat::stop();
+        CustomComponentsResourceHook::unhook();
+        return false;
+    }
+#endif
     current.installed = true;
     return true;
 }
@@ -308,6 +375,11 @@ void stop() {
     auto& current = store();
     std::scoped_lock lock(current.mutex);
     if (current.installed) {
+#ifdef LL_PLAT_C
+        LocalWorldTick::unhook();
+        LocalWorldLeave::unhook();
+        localWorld.store(nullptr);
+#endif
         gear::stop();
         shield::stop();
         elytra::stop();

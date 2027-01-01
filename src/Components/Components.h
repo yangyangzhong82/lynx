@@ -7,6 +7,8 @@
 #include <string_view>
 #include "Elytra/WingSettings.h"
 
+class Actor;
+
 namespace my_mod::components {
 
 enum class ResourceKind { Entity, Item, Block };
@@ -32,8 +34,13 @@ private:
 [[nodiscard]] my_mod::elytra::WingSettings readWing(Json::Value const& wing);
 [[nodiscard]] armor::Attributes readArmor(ComponentView const& fields);
 
-// 在服务端线程补读当前行为包栈中缺失的战斗物品。
+#ifdef LL_PLAT_C
+bool isServerActor(Actor const& actor);
+bool hasLocalWorld();
+#else
+inline constexpr bool isServerActor(Actor const&) { return true; }
 bool reload();
+#endif
 bool install();
 void stop();
 

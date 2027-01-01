@@ -24,6 +24,7 @@
     "mod.enabled": "模组已启用",
     "mod.unloaded": "模组已卸载",
     "components.hook_error": "自定义组件无法挂接资源读取 Hook，错误码 {}。",
+    "components.local_world_error": "无法挂接单人存档的组件加载与清理流程，错误码 {}。",
     "components.no_world": "当前世界的服务端行为包栈尚不可用，无法读取自定义组件。",
     "components.invalid": "{} [{}] 无效的自定义组件字段 {}，已跳过。",
     "components.loaded": "已读取 {} 个含自定义组件的资源定义。",

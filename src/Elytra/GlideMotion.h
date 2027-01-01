@@ -13,10 +13,11 @@
 namespace my_mod::elytra::motion {
 namespace {
 struct Glider {
-    AABB const* bounds;
+    unsigned entity;
     FlightSpeed speed;
 };
-std::unordered_map<unsigned, Glider> gliders;
+// 同一进程里的 ServerPlayer 和 LocalPlayer 可能有相同的 ECS 实体编号。
+std::unordered_map<AABB const*, Glider> gliders;
 std::shared_mutex gliderMutex;
 
 void reset() {
@@ -27,8 +28,9 @@ void reset() {
 void track(Player const& player, FlightSpeed speed = {}) {
     auto const id = player.getEntityContext().mEntity.mRawId;
     std::unique_lock lock(gliderMutex);
-    if (speed.horizontal == 1 && speed.descent == 1) gliders.erase(id);
-    else gliders.insert_or_assign(id, Glider{&player.getAABB(), speed});
+    auto const* bounds = &player.getAABB();
+    if (speed.horizontal == 1 && speed.descent == 1) gliders.erase(bounds);
+    else gliders.insert_or_assign(bounds, Glider{id, speed});
 }
 
 using MobView = ViewT<StrictEntityContext, Include<CollidableMobFlagComponent>, AABBShapeComponent const>;
@@ -39,8 +41,8 @@ using Shapes = std::vector<BlockSourceVisitor::CollisionShape>;
 // 碰撞查询只读快照，不在移动线程上查询玩家或物品。
 FlightSpeed speedFor(StrictEntityContext const& entity, AABBShapeComponent const& shape) {
     std::shared_lock lock(gliderMutex);
-    auto const it = gliders.find(entity.mEntity->mRawId);
-    if (it == gliders.end() || it->second.bounds != &shape.mAABB.get()) return {};
+    auto const it = gliders.find(&shape.mAABB.get());
+    if (it == gliders.end() || it->second.entity != entity.mEntity->mRawId) return {};
     return it->second.speed;
 }
 

@@ -2,6 +2,23 @@
 
 所有组件写在行为包物品 JSON 的 `minecraft:item` → `"lynx:components"` 下。时间单位均为 tick（20 tick ≈ 1 秒）。
 
+## 客户端能力与配置位置
+
+**在自己的单人存档里，安装 `lynx_client` 就能使用全部 11 个组件。** 在世界设置中启用行为包和配套资源包。游戏自带的内置服务端负责伤害、掉落、冷却等规则，客户端负责输入、移动预测和显示。无需再安装 `lynx` 或另开独立服务器。
+
+**连接独立服务器（BDS）时，先确认服务器已安装 `lynx`。** 本地行为包和模组配置不能改动远程世界的规则。下文“联机”均指连接 BDS，见[逐项安装速查表](../README.md#组件目录)。
+
+| 想改什么 | 单人存档改哪里 | 连接 BDS 时由谁配置 |
+| --- | --- | --- |
+| 自定义物品的组件和数值 | 存档启用的行为包中对应的物品 JSON，修改后退出并重进存档 | 服主修改服务器世界启用的行为包 |
+| 原版物品的近战附加效果 | 在 `lynx_client` 配置目录新建 `item_on_hit.json`，重进存档后读取 | 服主在 `lynx` 配置目录创建同名文件并重启 BDS |
+| 原版盾牌的格挡规则 | 改 `lynx_client` 配置目录的 `shield.json`，重启客户端 | 服主修改 `lynx` 配置目录的 `shield.json` 并重启 BDS |
+| 模型、贴图、动画、粒子和音效 | 在资源包中提供相应资源，在存档中启用 | 服务器可分发资源包，每位玩家都要加载相应资源才能看到或听到 |
+
+模组配置目录可通过 `config.jsonc` 定位。放在这个目录的覆写文件由同一模组实例下的存档共用。若只想改某个世界的自定义物品，请把规则写进该世界的行为包。
+
+### 物品 JSON 结构
+
 ```json
 {
   "format_version": "1.21.80",
@@ -17,6 +34,8 @@
 
 ## 通用格式
 
+**哪些效果需要客户端模组？** 普通动画、粒子和音效由世界触发，游戏客户端可直接播放。使用自定义资源 ID 时需要加载相应资源包。`effects` 会改变实体状态，由世界结算。自定义图腾弹屏物品和鱼线绘制另需 `lynx_client`，详见第 1、9 节。
+
 - **`animation`**：填动画 ID 字符串，或 `{ "id": "...", "blend_out_time": 0.15, "stop_expression": "query.any_animation_finished" }`。
 - **`particles`**：字符串或对象数组，如 `["minecraft:basic_flame_particle", { "id": "lynx_test:jade_burst", "offset": [0, 1, 0] }]`。`offset` 为 `[x, y, z]` 格偏移，默认 `[0, 0, 0]`。
 - **`sound`**：填音效名字符串，或 `{ "id": "...", "volume": 1.0, "pitch": 1.0 }`。
@@ -25,6 +44,9 @@
 ---
 
 ## 1. `lynx:death_protection`（不死图腾）
+
+- **单机**　可配置保命后的生命值、物品消耗、状态效果和弹屏物品。
+- **联机（客户端模组可选）**　服务器决定保命和消耗。开启 `show_totem` 后，触发者安装客户端模组才能在弹屏中看到 `popup_item` 指定的物品。未安装或物品 ID 无效时显示原版图腾。
 
 受到普通致死伤害时触发（虚空与自毁除外），按原版图腾 → 主手 → 副手顺序判定。支持副手需配原版 `"minecraft:allow_off_hand": true`。
 
@@ -35,7 +57,7 @@
 | `clear_effects` | `true` | 触发前清除现有状态效果 |
 | `effects` | 再生 II 45s、吸收 II 5s、抗火 I 40s | 状态效果数组，`[]` 表示不添加 |
 | `show_totem` | `true` | 是否广播原版图腾弹屏与自带粒子 |
-| `popup_item` | 原版图腾 | 仅客户端。自定义弹屏显示的已注册物品 ID |
+| `popup_item` | 原版图腾 | 在行为包中填写已注册物品 ID，需开启 `show_totem` 并在触发者一侧安装 `lynx_client` |
 | `animation` | 无 | 触发者动画 |
 | `particles` | `[]` | 触发者位置额外粒子 |
 | `sound` | `true` | `true` 原版音效、`false` 静音、或填音效配置 |
@@ -51,6 +73,9 @@
 ---
 
 ## 2. `lynx:on_hit`（近战命中效果）
+
+- **单机**　可给自定义武器配置命中效果，也可用 `item_on_hit.json` 修改原版武器。
+- **联机（无需安装客户端模组）**　服务器检查伤害、存活状态和 `cooldown`，再给目标施加 `effects`。玩家修改本机文件无法给远程武器增加效果。
 
 直接近战攻击（含重锤，不含弹射物）造成实际伤害且目标存活时触发。
 
@@ -69,7 +94,7 @@
 }
 ```
 
-**原版物品覆写**：在 `config.jsonc` 同目录新建 `item_on_hit.json` 并重启服务端（优先于行为包）：
+**原版物品覆写**仅对 `minecraft:` 物品生效。`item_on_hit.json` 中的同名条目优先于行为包。文件位置见[客户端能力与配置位置](#客户端能力与配置位置)。
 
 ```json
 {
@@ -83,6 +108,9 @@
 ---
 
 ## 3. `lynx:smash_attack`（重锤重击）
+
+- **单机**　可设置下落增伤、伤害上限、落地保护和冲击波。
+- **联机（无需安装客户端模组）**　服务器按攻击者的下落距离计算增伤，处理 `reset_fall_distance` 和 `shockwave`。玩家看到的动画和粒子不参与伤害判定。
 
 非滑翔时下落距离严格大于 `min_fall_distance` 触发增伤（前 3 格 × `first_3`，3~8 格 × `next_5`，8 格以上 × `after_8`）。仅额外伤害 `> 0` 且命中时触发冲击波与特效。
 
@@ -111,7 +139,10 @@
 
 ## 4. `lynx:armor_toughness`（盔甲韧性）
 
-需配合 `minecraft:wearable`。装有 `lynx_client` 时显示原版提示框；未装时服务端自动写 Lore。
+- **单机**　可设置 `value`，穿戴后参与伤害计算，物品提示框显示韧性。
+- **联机（客户端模组可选）**　服务器使用自己的韧性值结算。客户端模组接收该值并在原版属性提示框中显示。未安装时，服务器把正值写入背包和创造栏物品的描述（Lore）。
+
+需配合 `minecraft:wearable`。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -124,6 +155,9 @@
 ---
 
 ## 5. `lynx:knockback_resistance`（击退抗性）
+
+- **单机**　可设置 `value`，穿戴后抵抗击退，物品提示框显示抗性。
+- **联机（客户端模组可选）**　服务器决定实际抗性。客户端模组在原版属性提示框显示服务器同步的值。未安装时，正值以物品描述（Lore）显示。
 
 需配合 `minecraft:wearable`。
 
@@ -139,7 +173,10 @@
 
 ## 6. `lynx:elytra`（自定义鞘翅）
 
-**需两端同时安装**。需配合 `minecraft:wearable`（`slot.armor.chest`）与 `minecraft:durability`。下落按跳跃键展开。
+- **单机**　可以下落起飞、调整水平和下沉速度、设置耐久消耗间隔。
+- **联机（需要安装客户端模组）**　客户端模组识别服务器同步的鞘翅，处理跳跃起飞，并按 `horizontal_speed_multiplier` 和 `descent_speed_multiplier` 预测移动。服务器检查滑翔条件并按 `durability_interval_ticks` 扣耐久。只加载模型无法保证自定义鞘翅正常起飞。
+
+需配合 `minecraft:wearable`（`slot.armor.chest`）与 `minecraft:durability`。下落时按跳跃键展开。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -158,6 +195,9 @@
 ---
 
 ## 7. `lynx:disguise`（伪装面具）
+
+- **单机**　可指定忽略佩戴者的生物、侦测距离和攻击后是否暴露。
+- **联机（无需安装客户端模组）**　服务器控制生物选敌和攻击。`ignore_targets` 影响指定生物，对其他玩家没有隐身效果。面具外观由资源包提供。
 
 需配合 `minecraft:wearable`（`slot.armor.head`），戴在头槽时使指定生物无法锁敌或攻击佩戴者。
 
@@ -179,7 +219,12 @@
 
 ## 8. `lynx:firework_boost`（鞘翅推进火箭）
 
-**推荐双端安装**。主手右键使用（需配 `minecraft:interact_button: true`），沿视线方向推进；勿与鱼竿/抓钩混在同一物品。
+- **单机**　可配置推进方向倍率、加速度、速度上限、时长、冷却、消耗和适用鞘翅。房主点火后按本地视角计算推进，内置服务端复用对应输入刻的速度。
+- **联机（推荐安装客户端模组）**　服务器检查 `require_gliding`、`allowed_elytra` 和冷却，处理物品消耗。安装客户端模组后可按服务器下发的参数预测推进。未安装时由服务器逐刻推送速度，可能回弹。若限定使用自定义鞘翅，还需满足第 6 节的安装要求。
+
+主手右键使用，需配 `minecraft:interact_button: true`。沿视线方向推进，请勿与鱼竿或抓钩混在同一物品。
+
+**单机起步**　房主首次点火时，前 4 tick（约 0.2 秒）分别使用配置加速度的 25%、50%、75%、100%。若持续时间不足 4 tick，则在持续时间内均匀增加到 100%。推进期间再次成功点火会刷新时长，保留起步进度。此规则只适用于房主的本地推进预测。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -207,6 +252,9 @@
 
 ## 9. `lynx:fishing_rod`（自定义鱼竿）
 
+- **单机**　可设置咬钩时机、渔获、耐久、收线速度和浮标外观。
+- **联机（客户端模组可选）**　服务器决定咬钩和渔获。每位观察者的客户端分别决定显示方式。装有客户端模组并加载配套资源包时，可看到 `hook_effect` 浮标和 `line_effect` 鱼线。未安装模组时显示原版鱼钩，仍能收线和获得渔获。
+
 主手右键抛竿，落水等待后在咬钩窗口内再次右键收线（需配 `minecraft:interact_button: true`、`minecraft:max_stack_size: 1`；可配 `minecraft:enchantable` 的 `fishing_rod` 槽支持海之眷顾）。
 
 | 字段 | 默认值 | 说明 |
@@ -222,7 +270,7 @@
 | `loot` | `[cod]` | 未配 `loot_table` 时的简单列表：`[{ "item": "minecraft:cod", "weight": 60, "treasure": false }]` |
 | `cast_particle` / `wait_particle` / `bite_particle` | 水花 / 气泡 / 水花 | 落水、等待、咬钩粒子 ID，填 `""` 关闭 |
 | `sound` / `bite_sound` / `particles` | 无 | 抛收音效 / 咬钩音效 / 玩家粒子 |
-| `hook_effect` / `line_effect` | `lynx:jade_float` / `lynx:silk_line` | 仅客户端。资源包自定义浮标与鱼线粒子 ID |
+| `hook_effect` / `line_effect` | `lynx:jade_float` / `lynx:silk_line` | 在行为包里指定资源包的浮标和鱼线粒子 ID，由观察者的 `lynx_client` 绘制 |
 
 ```json
 "lynx:fishing_rod": {
@@ -240,7 +288,10 @@
 
 ## 10. `lynx:grappling_hook`（抓钩）
 
-**牵引玩家时推荐双端安装**。主手右键朝准星发射（需配 `minecraft:interact_button: true`）：命中方块拉自己（潜行不触发、途中潜行或锚点消失自动松钩），命中可攻击实体拉目标。
+- **单机**　可拉向方块、摆荡或把可攻击的实体拉向自己。
+- **联机（拉自己时推荐安装客户端模组）**　服务器判定命中、锚点、冷却和耐久。`pull_player` 拉自己时，客户端模组预测直线牵引或 `allow_swing` 摆荡。未安装时由服务器推送速度，可能回弹。`pull_entity` 拉目标由服务器直接处理，无需客户端模组。
+
+主手右键朝准星发射，需配 `minecraft:interact_button: true`。命中方块拉自己，潜行时不触发，途中潜行或锚点消失会自动松钩。命中可攻击实体时拉目标。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -268,9 +319,14 @@
 
 ## 11. `lynx:shield`（自定义盾牌）
 
+- **单机**　可以用 `shield.json` 修改原版盾，也可以在行为包中创建新盾。下表全部字段均可在单机使用，包括减伤、水平和垂直格挡角度、耐久消耗、举盾移速和破盾冷却。
+- **联机（无需安装客户端模组）**　服务器判定格挡，处理伤害、击退、耐久和冷却。玩家本机的 `shield.json` 只影响自己开的世界。翡翠盾模型和举盾动作需要配套资源包，安装客户端模组不能替代资源包。
+
 主手或副手持盾并潜行，默认举盾 5 tick 后生效，两手都有盾时优先副手。举盾时立即应用移速和攻击限制，延迟结束后才可抵挡伤害。服务端根据攻击来源和玩家的水平朝向、俯仰角判定。剩余伤害继续参与原版伤害结算。
 
-首次启动会在服务端模组配置目录生成 `shield.json`。修改该文件后重启服务端，删除 `minecraft:shield` 条目可恢复原版规则。自定义盾牌在行为包的 `minecraft:item` → `lynx:components` 下声明 `lynx:shield`，并在 `components` 内配置 `minecraft:allow_off_hand` 与 `minecraft:durability`。翡翠盾的[手持模型和举盾动作](../addons/LynxCombat/LynxCombat_RP/attachables/jade_shield.json)由资源包提供，无需额外客户端模组。
+首次启动会在模组配置目录生成 `shield.json`。物品已声明 `lynx:shield` 时优先读取行为包，否则查找 `shield.json` 中的同名条目。原版盾未声明组件时，删除文件中的 `minecraft:shield` 条目并重启即可恢复原版规则。
+
+自定义盾牌在行为包的 `minecraft:item` → `lynx:components` 下声明 `lynx:shield`，并在 `components` 内配置 `minecraft:allow_off_hand` 与 `minecraft:durability`。可参考翡翠盾的[行为包物品定义](../addons/LynxCombat/LynxCombat_BP/items/jade_shield.json)和[资源包手持模型与举盾动作](../addons/LynxCombat/LynxCombat_RP/attachables/jade_shield.json)。
 
 | 字段 | 默认值 | 说明 |
 | --- | --- | --- |

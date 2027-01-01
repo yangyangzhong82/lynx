@@ -68,7 +68,8 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     using Cause = SharedTypes::Legacy::ActorDamageCause;
     if ((source.mCause != Cause::EntityAttack && source.mCause != Cause::MaceSmash)
-        || !source.isEntitySource() || source.isChildEntitySource()) return origin(source, damage, parameters);
+        || !source.isEntitySource() || source.isChildEntitySource() || !isServerActor(*this))
+        return origin(source, damage, parameters);
     auto* attacker = getLevel().fetchEntity(source.getDamagingEntityUniqueID(), false);
     if (!attacker || attacker->getCarriedItem().isNull()) return origin(source, damage, parameters);
     // 在原版扣耐久或换手前，记住造成这次伤害的物品配置。
@@ -83,7 +84,7 @@ LL_TYPE_INSTANCE_HOOK(
 }
 } // namespace
 
-bool install() {
+void loadOverrides() {
     auto path = Entry::getInstance().getSelf().getConfigDir() / "item_on_hit.json";
     if (std::ifstream file{path}; file) {
         std::string data{std::istreambuf_iterator<char>{file}, {}};
@@ -91,13 +92,23 @@ bool install() {
         if (Json::Reader{}.parse(data, root, false) && root.isObject()) vanillaItems = std::move(root);
         else logger.warn(tr("components.on_hit_invalid"));
     }
+}
+
+bool install() {
+#ifdef LL_PLAT_S
+    loadOverrides();
+#endif
     return MeleeHit::hook() >= 0;
+}
+
+void resetWorld() {
+    readyAt.clear();
+    lastSweep = 0;
+    vanillaItems = Json::Value{};
 }
 
 void stop() {
     MeleeHit::unhook();
-    readyAt.clear();
-    lastSweep = 0;
-    vanillaItems = Json::Value{};
+    resetWorld();
 }
 } // namespace my_mod::components::on_hit

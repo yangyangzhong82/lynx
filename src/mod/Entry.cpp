@@ -1,9 +1,8 @@
 #include "mod/Entry.h"
 
 #include "Armor/ArmorSync.h"
-#ifdef LL_PLAT_S
 #include "Components/Components.h"
-#else
+#ifdef LL_PLAT_C
 #include "Elytra/Prediction.h"
 #include "Fishing/Client.h"
 #include "Totem/Popup.h"
@@ -42,13 +41,11 @@ bool Entry::load() {
         std::filesystem::copy_file(defaultConfigPath, configPath);
     }
 
-#ifdef LL_PLAT_S
     auto shieldConfigPath = getSelf().getConfigDir() / "shield.json";
     const auto defaultShieldConfigPath = getSelf().getModDir() / "shield.json";
     if (!std::filesystem::exists(shieldConfigPath) && std::filesystem::exists(defaultShieldConfigPath)) {
         std::filesystem::copy_file(defaultShieldConfigPath, shieldConfigPath);
     }
-#endif
 
     if (!ConfigManager::getInstance().load(configPath)) {
         getSelf().getLogger().error(tr("config.load_error"));
@@ -56,10 +53,8 @@ bool Entry::load() {
     }
     I18n::getInstance().setLanguage(config.language);
 
-#ifdef LL_PLAT_S
     // 原版可能在 enable 之前加载行为包。
     if (!components::install()) return false;
-#endif
     logger.info(tr("mod.loaded"));
     return true;
 }
@@ -67,15 +62,13 @@ bool Entry::load() {
 bool Entry::enable() {
     getSelf().getLogger().debug("Enabling...");
 
-#ifdef LL_PLAT_S
     if (!components::install()) return false;
+#ifdef LL_PLAT_S
     if (!components::reload()) logger.warn(tr("components.no_world"));
 #endif
     if (!armor::enable()) {
         logger.error(tr("armor.sync_failed"));
-#ifdef LL_PLAT_S
         components::stop();
-#endif
         return false;
     }
 #ifdef LL_PLAT_C
@@ -95,9 +88,7 @@ bool Entry::disable() {
     totem_popup::disable();
 #endif
     armor::disable();
-#ifdef LL_PLAT_S
     components::stop();
-#endif
     logger.info(tr("mod.unloaded"));
     return true;
 }
@@ -110,9 +101,7 @@ bool Entry::unload() {
     totem_popup::disable();
 #endif
     armor::disable();
-#ifdef LL_PLAT_S
     components::stop();
-#endif
     return true;
 }
 

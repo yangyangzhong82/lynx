@@ -52,11 +52,11 @@ target(is_config("target_type", "client") and "lynx_client" or "lynx")
     set_languages("c++20")
     set_symbols("debug")
     add_headerfiles("src/**.h")
-    add_files("src/mod/*.cpp", "src/Config/*.cpp", "src/I18n/*.cpp")
+    add_files("src/mod/*.cpp", "src/Config/*.cpp", "src/I18n/*.cpp", "src/Components/*.cpp")
     add_includedirs("src")
     if is_config("target_type", "server") then
         add_defines("LL_PLAT_S")
-        add_files("src/Components/*.cpp", "src-server/**.cpp")
+        add_files("src-server/**.cpp")
     else
         add_defines("LL_PLAT_C")
         add_files("src-client/**.cpp")
@@ -65,9 +65,7 @@ target(is_config("target_type", "client") and "lynx_client" or "lynx")
         local output_dir = path.join(os.projectdir(), "bin", target:name())
         os.mkdir(output_dir)
         os.cp(path.join(os.projectdir(), "config.jsonc"), path.join(output_dir, "config.jsonc"))
-        if is_config("target_type", "server") then
-            os.cp(path.join(os.projectdir(), "shield.json"), path.join(output_dir, "shield.json"))
-        end
+        os.cp(path.join(os.projectdir(), "shield.json"), path.join(output_dir, "shield.json"))
 
         local lang_src = path.join(os.projectdir(), "lang")
         local lang_dst = path.join(output_dir, "lang")

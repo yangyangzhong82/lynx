@@ -82,6 +82,7 @@ void smashEffects(Mob& attacker, Actor& target, Json::Value const& config, float
     item_effects::playSound(target, *sound);
 }
 
+#ifdef LL_PLAT_S
 using Toughness = int (*)(Item const*);
 using Resistance = float (*)(Item const*);
 
@@ -95,6 +96,7 @@ struct Slot {
 
 std::array<Slot, 2> slots{};
 void** componentTable{};
+#endif
 std::mutex tableMutex;
 bool installed{};
 
@@ -103,7 +105,7 @@ LL_TYPE_INSTANCE_HOOK(
     SmashDamage, ll::memory::HookPriority::Normal, Mob, &Mob::calculateAttackDamage,
     float, Actor const& target, CalculateAttackDamageSettings const& settings
 ) {
-    if (!settings.mApplyCarriedItemBonus) return origin(target, settings);
+    if (!settings.mApplyCarriedItemBonus || !isServerActor(*this)) return origin(target, settings);
     auto const& stack = getCarriedItem();
     if (!stack.mItem) return origin(target, settings);
     float const distance = getFallDistance();
@@ -117,6 +119,7 @@ LL_TYPE_INSTANCE_HOOK(
     return origin(target, adjusted);
 }
 
+#ifdef LL_PLAT_S
 int toughness(Item const* item) {
     auto const value = readArmor(fields(*item)).toughness;
     if (value >= 0) return value;
@@ -148,12 +151,14 @@ LL_TYPE_INSTANCE_HOOK(
     if (installed && !componentTable) attach(*reinterpret_cast<void***>(result));
     return result;
 }
+#endif
 
 // 伤害预估也可能调用 calculateAttackDamage，只有命中回调才消耗这次下落距离。
 LL_TYPE_INSTANCE_HOOK(
     SmashHit, ll::memory::HookPriority::Normal, ComponentItem, &ComponentItem::$hurtActor,
     void, ItemStack& stack, Actor& target, Mob& attacker
 ) {
+    if (!isServerActor(attacker)) return origin(stack, target, attacker);
     float const distance = attacker.getFallDistance();
     if (distance <= 0 || attacker.isGliding()) return origin(stack, target, attacker);
     auto const view = fields(*this);
@@ -165,9 +170,8 @@ LL_TYPE_INSTANCE_HOOK(
 
 } // namespace
 
-bool install() {
-    std::scoped_lock lock(tableMutex);
-    if (installed) return true;
+static bool installArmor() {
+#ifdef LL_PLAT_S
     auto armor = ll::memory::getVtableIndex(&Item::getToughnessValue);
     auto knockback = ll::memory::getVtableIndex(&Item::getKnockbackResistanceValue);
     if (!armor || !knockback) return false;
@@ -175,23 +179,48 @@ bool install() {
         {*armor, ll::memory::toFuncPtr(&toughness)},
         {*knockback, ll::memory::toFuncPtr(&resistance)},
     }};
-    if (ComponentCtor::hook() < 0) return false;
+    return ComponentCtor::hook() >= 0;
+#else
+    // 客户端由 ArmorClient 统一提供本地属性与联机服务器同步值。
+    return true;
+#endif
+}
+
+static void removeArmor() {
+#ifdef LL_PLAT_S
+    ComponentCtor::unhook();
+    if (!componentTable) return;
+    for (auto const& slot : slots) {
+        auto& entry = componentTable[slot.index];
+        if (entry == slot.replacement) {
+            ll::memory::modify(&entry, sizeof(entry), [&] { entry = slot.original; });
+        }
+    }
+#endif
+}
+
+bool install() {
+    std::scoped_lock lock(tableMutex);
+    if (installed) return true;
+    if (!installArmor()) return false;
     if (SmashHit::hook() < 0) {
-        ComponentCtor::unhook();
+        removeArmor();
         return false;
     }
     if (SmashDamage::hook() < 0) {
         SmashHit::unhook();
-        ComponentCtor::unhook();
+        removeArmor();
         return false;
     }
     if (!death_protection::install()) {
         SmashDamage::unhook();
         SmashHit::unhook();
-        ComponentCtor::unhook();
+        removeArmor();
         return false;
     }
+#ifdef LL_PLAT_S
     if (componentTable) attach(componentTable);
+#endif
     installed = true;
     return true;
 }
@@ -203,14 +232,7 @@ void stop() {
     death_protection::stop();
     SmashDamage::unhook();
     SmashHit::unhook();
-    ComponentCtor::unhook();
-    if (!componentTable) return;
-    for (auto const& slot : slots) {
-        auto& entry = componentTable[slot.index];
-        if (entry == slot.replacement) {
-            ll::memory::modify(&entry, sizeof(entry), [&] { entry = slot.original; });
-        }
-    }
+    removeArmor();
 }
 
 } // namespace my_mod::components::combat

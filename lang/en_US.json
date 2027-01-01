@@ -24,6 +24,7 @@
     "mod.enabled": "Mod enabled",
     "mod.unloaded": "Mod unloaded",
     "components.hook_error": "Could not hook resource loading for custom components. Error code {}.",
+    "components.local_world_error": "Could not hook component loading and cleanup for local worlds. Error code {}.",
     "components.no_world": "The world's server pack stack is unavailable. Custom components could not be loaded.",
     "components.invalid": "{} [{}] Skipping invalid custom component field {}.",
     "components.loaded": "Loaded {} resource definitions with custom components.",

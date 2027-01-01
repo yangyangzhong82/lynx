@@ -3,6 +3,10 @@
 #include "Components/ItemEffects.h"
 #include "Elytra/Impulse.h"
 #include "Fishing/HookPacket.h"
+#ifdef LL_PLAT_C
+#include "Elytra/Prediction.h"
+#include "Fishing/Client.h"
+#endif
 #include "mod/Global.h"
 #include "ll/api/service/Bedrock.h"
 #include "ll/api/memory/Hook.h"
@@ -66,7 +70,7 @@ bool contains(Config list, std::string const& id) {
 }
 
 bool disguised(Actor const& mob, Actor const& player) {
-    if (!player.isPlayer() || mob.isPlayer() || !mob.hasCategory(ActorCategory::Mob)) return false;
+    if (!isServerActor(mob) || !player.isPlayer() || mob.isPlayer() || !mob.hasCategory(ActorCategory::Mob)) return false;
     auto const& mask = player.getArmor(Slot::Head);
     if (mask.isNull()) return false;
     auto const fields = lookup(ResourceKind::Item, mask.getTypeName());
@@ -135,6 +139,15 @@ struct State {
 };
 std::unordered_map<ActorRuntimeID, State> states;
 
+bool sendVisual(Player& viewer, fishing::HookPacket const& packet) {
+#ifdef LL_PLAT_C
+    if (viewer.mIsHostingPlayer) return fishing::receiveVisual(packet.visual);
+#endif
+    if (!fishing::HookPacket::canSendTo(viewer)) return false;
+    packet.sendTo(viewer);
+    return true;
+}
+
 // 同一次抛竿只向每位观察者发送一种外观，避免自定义浮标和原版鱼钩重叠。
 void showHook(Player& player, Cast& cast, uint64 now) {
     fishing::HookPacket custom;
@@ -153,8 +166,7 @@ void showHook(Player& player, Cast& cast, uint64 now) {
     player.getLevel().forEachPlayer([&](Player& viewer) {
         if (viewer.getDimensionId().mValue != cast.dimension.mValue || viewer.distanceToSqr(player) > 96.f * 96.f)
             return true;
-        if (fishing::HookPacket::canSendTo(viewer)) {
-            custom.sendTo(viewer);
+        if (sendVisual(viewer, custom)) {
             cast.customViewers.push_back(viewer.getOrCreateUniqueID());
         } else {
             packet->sendTo(viewer);
@@ -171,8 +183,7 @@ void moveHook(Player& player, Cast const& cast, uint64 now) {
         fishing::HookPacket update;
         update.visual = cast.visual(now);
         for (auto id : cast.customViewers)
-            if (auto* viewer = level.getPlayer(id); viewer && fishing::HookPacket::canSendTo(*viewer))
-                update.sendTo(*viewer);
+            if (auto* viewer = level.getPlayer(id)) sendVisual(*viewer, update);
     }
     if (cast.vanillaViewers.empty()) return;
     auto packet = MinecraftPackets::createPacket(MinecraftPacketIds::MoveAbsoluteActor);
@@ -194,20 +205,16 @@ void moveHook(Player& player, Cast const& cast, uint64 now) {
     }
 }
 
-void clearCast(State& state) {
+void clearCast(State& state, Level& level) {
     if (!state.cast) return;
     auto packet = MinecraftPackets::createPacket(MinecraftPacketIds::RemoveActor);
     static_cast<RemoveActorPacket&>(*packet).mEntityId = state.cast->hookId;
-    if (auto level = ll::service::getLevel()) {
-        fishing::HookPacket remove;
-        remove.visual.owner = state.cast->owner;
-        for (auto id : state.cast->customViewers) {
-            if (auto* viewer = level->getPlayer(id); viewer && fishing::HookPacket::canSendTo(*viewer))
-                remove.sendTo(*viewer);
-        }
-        for (auto id : state.cast->vanillaViewers)
-            if (auto* viewer = level->getPlayer(id)) packet->sendTo(*viewer);
-    }
+    fishing::HookPacket remove;
+    remove.visual.owner = state.cast->owner;
+    for (auto id : state.cast->customViewers)
+        if (auto* viewer = level.getPlayer(id)) sendVisual(*viewer, remove);
+    for (auto id : state.cast->vanillaViewers)
+        if (auto* viewer = level.getPlayer(id)) packet->sendTo(*viewer);
     state.cast.reset();
 }
 
@@ -215,7 +222,7 @@ State& stateFor(Player& player) {
     auto& state = states[player.getRuntimeID()];
     int const dimension = player.getDimensionId().mValue;
     if (state.dimension != dimension) {
-        clearCast(state);
+        clearCast(state, player.getLevel());
         state = State{dimension};
     }
     return state;
@@ -254,6 +261,12 @@ void push(Actor& actor, Vec3 const& v) {
 
 void sync(Player& player, State& state, Impulse const& motion) {
     state.motion = motion;
+#ifdef LL_PLAT_C
+    if (player.mIsHostingPlayer) {
+        state.predicted = my_mod::elytra::receiveHostImpulse(player, motion);
+        return;
+    }
+#endif
     state.predicted = ImpulsePacket::canSendTo(player);
     if (state.predicted) {
         ImpulsePacket packet;
@@ -464,7 +477,7 @@ bool fish(Player& player, ItemStack& item, Config c, State& state, uint64 now) {
     if (now < state.rodReady) return false;
     if (state.cast) {
         auto const cast = *state.cast;
-        clearCast(state);
+        clearCast(state, player.getLevel());
         if (cast.phase == HookPhase::Floating && validCast(player, cast) && now >= cast.bite && now < cast.end) {
             if (catchFish(player, item, cast, c)) damage(player, item, c);
         }
@@ -506,7 +519,7 @@ bool fish(Player& player, ItemStack& item, Config c, State& state, uint64 now) {
 }
 
 bool useRod(Player& player, ItemStack& item, HandSlot hand) {
-    if (hand != HandSlot::Mainhand || item.isNull() || player.isSpectator() || !player.isAlive()) return false;
+    if (!isServerActor(player) || hand != HandSlot::Mainhand || item.isNull() || player.isSpectator() || !player.isAlive()) return false;
     auto const fields = lookup(ResourceKind::Item, item.getTypeName());
     auto const* c = fields.find("lynx:fishing_rod");
     if (!c || !c->isObject()) return false;
@@ -535,7 +548,7 @@ LL_TYPE_INSTANCE_HOOK(RodUseOn, ll::memory::HookPriority::Normal, GameMode, &Gam
 
 LL_TYPE_INSTANCE_HOOK(GearUse, ll::memory::HookPriority::Normal, ComponentItem, &ComponentItem::$use,
                       ItemStack&, ItemStack& item, Player& player, HandSlot hand) {
-    if (hand != HandSlot::Mainhand || item.isNull() || player.isSpectator() || !player.isAlive())
+    if (!isServerActor(player) || hand != HandSlot::Mainhand || item.isNull() || player.isSpectator() || !player.isAlive())
         return origin(item, player, hand);
     auto const fields = lookup(ResourceKind::Item, item.getTypeName());
     using Action = bool (*)(Player&, ItemStack&, Config, State&, uint64);
@@ -560,7 +573,7 @@ void tick(Player& player) {
     if (it == states.end()) return;
     auto& s = it->second;
     if (!player.isAlive() || player.isSpectator() || player.getDimensionId().mValue != s.dimension) {
-        clearCast(s);
+        clearCast(s, player.getLevel());
         if (s.motion.ticks) sync(player, s, {});
         states.erase(it);
         return;
@@ -569,11 +582,11 @@ void tick(Player& player) {
     if (s.cast) {
         auto& cast = *s.cast;
         if (now >= cast.end || !validCast(player, cast)) {
-            clearCast(s);
+            clearCast(s, player.getLevel());
         } else if (cast.phase == HookPhase::Flying) {
             advanceHook(player, cast, now);
             if (player.distanceTo(cast.pos) > cast.range + 1) {
-                clearCast(s);
+                clearCast(s, player.getLevel());
             } else {
                 moveHook(player, cast, now);
                 if (cast.phase == HookPhase::Floating) particle(player, cast.pos, cast.castParticle);
@@ -589,6 +602,12 @@ void tick(Player& player) {
         }
     }
     if (s.motion.ticks) {
+#ifdef LL_PLAT_C
+        if (s.predicted && player.mIsHostingPlayer && s.motion.mode == Impulse::Boost) {
+            if (my_mod::elytra::advanceHostBoost(player, s.motion) && now % 2 == 0)
+                particle(player, player.getPosition(), "minecraft:basic_flame_particle");
+        } else
+#endif
         if ((s.anchor && player.getDimensionBlockSource().getBlock(*s.anchor).isAir()) || !s.motion.advance(player)) {
             sync(player, s, {});
             s.anchor.reset();
@@ -604,7 +623,7 @@ void tick(Player& player) {
 void leave(Player& player) {
     auto it = states.find(player.getRuntimeID());
     if (it == states.end()) return;
-    clearCast(it->second);
+    clearCast(it->second, player.getLevel());
     states.erase(it);
 }
 
@@ -624,13 +643,17 @@ bool install() {
     return false;
 }
 
+void resetWorld() { states.clear(); }
+
 void stop() {
     RodUseOn::unhook();
     RodUse::unhook();
     GearTarget::unhook();
     GearAttack::unhook();
     GearUse::unhook();
-    for (auto& [id, state] : states) clearCast(state);
-    states.clear();
+    if (auto level = ll::service::getLevel(); level && !level->isClientSide()) {
+        for (auto& [id, state] : states) clearCast(state, *level);
+    }
+    resetWorld();
 }
 } // namespace my_mod::components::gear

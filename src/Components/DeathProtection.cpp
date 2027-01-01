@@ -109,7 +109,7 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     auto result = origin(damage);
     using Cause = SharedTypes::Legacy::ActorDamageCause;
-    if (result || damage.mCause == Cause::Void || damage.mCause == Cause::SelfDestruct) return result;
+    if (result || !isServerActor(*this) || damage.mCause == Cause::Void || damage.mCause == Cause::SelfDestruct) return result;
     if (auto main = activate(*this, getCarriedItem(), false)) return main;
     return activate(*this, getOffhandSlot(), true);
 }

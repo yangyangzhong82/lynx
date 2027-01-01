@@ -4,7 +4,11 @@
 #include "ll/api/memory/Hook.h"
 #include "ll/api/service/Bedrock.h"
 #include "mc/deps/core/string/HashedString.h"
+#ifdef LL_PLAT_C
+#include <nlohmann/json.hpp>
+#else
 #include "mc/deps/json/Reader.h"
+#endif
 #include "mc/deps/shared_types/legacy/LevelSoundEvent.h"
 #include "mc/legacy/ActorRuntimeID.h"
 #include "mc/legacy/ActorUniqueID.h"
@@ -34,6 +38,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -44,7 +49,6 @@ constexpr auto vanilla = "minecraft:shield";
 constexpr float sneakSpeed = 0.3f;
 constexpr mce::UUID speedId{0xc76d0236d79a4fb4, 0xa159dc3aab90039f};
 const HashedString shieldCooldown{vanilla};
-Json::Value overrides;
 
 struct Shield {
     HandSlot hand;
@@ -81,18 +85,36 @@ struct Raised {
     uint64 since;
 };
 std::unordered_map<ActorRuntimeID, Raised> raised;
+#ifdef LL_PLAT_C
+std::unordered_map<std::string, Shield> overrides;
+#else
+Json::Value overrides;
+#endif
 
-float number(Json::Value const& value, char const* key, float fallback, float minimum, float maximum) {
-    auto const& raw = value[key];
-    if (!raw.isNumeric()) return fallback;
-    auto const result = static_cast<float>(raw.asDouble(fallback));
+template <class Config>
+bool readFlag(Config const& value, char const* key, bool fallback) {
+    if constexpr (std::is_same_v<Config, Json::Value>) {
+        return value[key].isBool() ? value[key].asBool(fallback) : fallback;
+    } else {
+        auto it = value.find(key);
+        return it != value.end() && it->is_boolean() ? it->template get<bool>() : fallback;
+    }
+}
+
+template <class Config>
+float number(Config const& value, char const* key, float fallback, float minimum, float maximum) {
+    float result = fallback;
+    if constexpr (std::is_same_v<Config, Json::Value>) {
+        auto const& raw = value[key];
+        if (raw.isNumeric()) result = static_cast<float>(raw.asDouble(fallback));
+    } else {
+        auto it = value.find(key);
+        if (it != value.end() && it->is_number()) result = it->template get<float>();
+    }
     return std::isfinite(result) ? std::clamp(result, minimum, maximum) : fallback;
 }
 
-Shield readShield(HandSlot hand, std::string name, Json::Value const& config) {
-    auto flag = [&](char const* key, bool fallback) {
-        return config[key].isBool() ? config[key].asBool(fallback) : fallback;
-    };
+Shield readShield(HandSlot hand, std::string name, auto const& config) {
     constexpr auto unlimited = std::numeric_limits<float>::max();
     return {
         .hand = hand,
@@ -109,8 +131,8 @@ Shield readShield(HandSlot hand, std::string name, Json::Value const& config) {
         .minDamage = number(config, "min_block_damage", 0, 0, unlimited),
         .wearMultiplier = number(config, "durability_multiplier", 0, 0, 32767),
         .disableDuration = static_cast<int>(number(config, "disable_duration", 100, 0, 72000)),
-        .canDisable = flag("can_disable", true),
-        .allowAttack = flag("allow_attack", false),
+        .canDisable = readFlag(config, "can_disable", true),
+        .allowAttack = readFlag(config, "allow_attack", false),
     };
 }
 
@@ -121,7 +143,17 @@ std::optional<Shield> heldShield(Player& player) {
         auto name = item.getTypeName();
         auto const view = lookup(ResourceKind::Item, name);
         auto const* config = view.find("lynx:shield");
+#ifdef LL_PLAT_C
+        if (!config) {
+            if (auto it = overrides.find(name); it != overrides.end()) {
+                auto shield = it->second;
+                shield.hand = hand;
+                return shield;
+            }
+        }
+#else
         if (!config && overrides.isMember(name)) config = &std::as_const(overrides)[name];
+#endif
         if (!config || !config->isObject()) {
             if (name == vanilla) return std::nullopt; // 未覆写的原版副手盾仍然优先。
             continue;
@@ -172,6 +204,7 @@ Raised const* activeShield(Player& player) {
 // normalTick 负责潜行、使用物品、游泳等判定，两种盾统一从举盾的这一 tick 起算。
 LL_TYPE_INSTANCE_HOOK(ShieldTick, ll::memory::HookPriority::Normal, ServerPlayer, &ServerPlayer::$normalTick, void) {
     origin();
+    if (!isServerActor(*this)) return;
     if (getStatusFlag(ActorFlags::Blocking) && isAlive() && !isSpectator()) {
         auto shield = heldShield(*this);
         if (shield && getItemCooldownLeft(shieldCooldown) > 0) {
@@ -212,7 +245,7 @@ bool ready(Player& player, Shield const& shield) {
 }
 
 LL_TYPE_INSTANCE_HOOK(ShieldBlocking, ll::memory::HookPriority::Normal, Player, &Player::$isBlocking, bool) {
-    if (!getStatusFlag(ActorFlags::Blocking)) return origin();
+    if (!isServerActor(*this) || !getStatusFlag(ActorFlags::Blocking)) return origin();
     auto shield = heldShield(*this);
     return shield ? ready(*this, *shield) : origin();
 }
@@ -222,6 +255,7 @@ LL_TYPE_INSTANCE_HOOK(
     ShieldAttack, ll::memory::HookPriority::Normal, Player, static_cast<Attack>(&Player::attack),
     ActorHurtResult, Actor& target, Cause const& cause, Player::AttackParameters const& parameters
 ) {
+    if (!isServerActor(*this)) return origin(target, cause, parameters);
     auto const* state = activeShield(*this);
     if (state && !state->shield.allowAttack) return ActorHurtResult{};
     return origin(target, cause, parameters);
@@ -287,7 +321,7 @@ LL_TYPE_INSTANCE_HOOK(
 ) {
     auto* hit = Hit::current;
     if (hit && hit->player == this && hit->source == &source) return hit->nativeBlock;
-    if (!getStatusFlag(ActorFlags::Blocking) || !blockable(source)) return origin(source);
+    if (!isServerActor(*this) || !getStatusFlag(ActorFlags::Blocking) || !blockable(source)) return origin(source);
     auto const shield = heldShield(*this);
     if (!shield) return origin(source);
     // 预判时没有来伤数值，限额和最低门槛交给 _hurt 决定。
@@ -370,7 +404,7 @@ LL_TYPE_INSTANCE_HOOK(
     ShieldHurt, ll::memory::HookPriority::Normal, Player, &Player::$_hurt,
     ActorHurtResult, ActorDamageSource const& source, float damage, HurtParameters const& parameters
 ) {
-    if (damage <= 0 || !getStatusFlag(ActorFlags::Blocking) || !blockable(source) || !isAlive() || isSpectator())
+    if (damage <= 0 || !isServerActor(*this) || !getStatusFlag(ActorFlags::Blocking) || !blockable(source) || !isAlive() || isSpectator())
         return origin(source, damage, parameters);
     auto const shield = heldShield(*this);
     if (!shield) return origin(source, damage, parameters);
@@ -419,6 +453,21 @@ size_t installed = 0;
 
 bool install() {
     auto path = Entry::getInstance().getSelf().getConfigDir() / "shield.json";
+#ifdef LL_PLAT_C
+    // 客户端在 DllMain 加载模组，此时不调用游戏的 Json::Reader。
+    if (std::ifstream file{path}; file) {
+        auto root = nlohmann::json::parse(file, nullptr, false, true);
+        if (!root.is_object()) {
+            logger.warn(tr("components.shield_invalid"));
+        } else {
+            for (auto const& [name, config] : root.items()) {
+                if (config.is_object()) overrides.emplace(name, readShield(HandSlot::Offhand, name, config));
+            }
+        }
+    }
+    if (auto it = overrides.find(vanilla); it != overrides.end()) {
+        auto const& shield = it->second;
+#else
     if (std::ifstream file{path}; file) {
         std::string data{std::istreambuf_iterator<char>{file}, {}};
         if (!Json::Reader{}.parse(data, overrides, false) || !overrides.isObject()) {
@@ -428,6 +477,7 @@ bool install() {
     }
     if (overrides.isObject() && std::as_const(overrides)[vanilla].isObject()) {
         auto const shield = readShield(HandSlot::Offhand, vanilla, std::as_const(overrides)[vanilla]);
+#endif
         logger.info(tr("components.shield_vanilla", shield.reduction, shield.angle, shield.cost));
     }
     for (; installed < hooks.size(); ++installed) {
@@ -439,6 +489,8 @@ bool install() {
     return true;
 }
 
+void resetWorld() { raised.clear(); }
+
 void stop() {
     while (installed) hooks[--installed].remove(true);
     if (auto level = ll::service::getLevel(); level && !raised.empty()) {
@@ -447,7 +499,7 @@ void stop() {
             return true;
         });
     }
-    raised.clear();
-    overrides = Json::Value{};
+    resetWorld();
+    overrides = {};
 }
 } // namespace my_mod::components::shield

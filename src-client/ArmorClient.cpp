@@ -1,4 +1,5 @@
 #include "Armor/ArmorPacket.h"
+#include "Components/Components.h"
 #include "ll/api/event/EventBus.h"
 #include "ll/api/event/client/ClientCancelJoinLevelEvent.h"
 #include "ll/api/event/client/ClientExitLevelEvent.h"
@@ -26,6 +27,9 @@ struct Slot {
 std::array<Slot, 2> slots{};
 
 Attributes lookup(Item const& item) {
+    if (components::hasLocalWorld()) {
+        return components::readArmor(components::lookup(components::ResourceKind::Item, item.mFullName->getString()));
+    }
     auto data = current.load();
     if (data) {
         auto it = data->find(item.mFullName->getString());

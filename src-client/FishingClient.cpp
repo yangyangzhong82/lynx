@@ -15,6 +15,7 @@
 #include "mc/world/level/ILevel.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <numbers>
 #include <unordered_map>
@@ -24,15 +25,12 @@ namespace {
 std::array<ll::event::ListenerPtr, 3> listeners;
 std::mutex visualMutex;
 std::unordered_map<uint64, Visual> casts;
-bool active{};
+std::atomic_bool active{};
 
 class VisualHandler final : public ll::network::IPacketHandler {
     void handle(NetworkIdentifier const&, NetEventCallback&, ll::network::PacketSide,
                 ll::network::Packet const& packet) const override {
-        auto const& v = static_cast<HookPacket const&>(packet).visual;
-        std::scoped_lock lock(visualMutex);
-        if (!v.lifetime) casts.erase(v.owner);
-        else casts.insert_or_assign(v.owner, v);
+        receiveVisual(static_cast<HookPacket const&>(packet).visual);
     }
 };
 VisualHandler handler;
@@ -88,6 +86,14 @@ void draw(ILevel& level, Actor& actor, bool local, Visual const& v) {
     }
 }
 } // namespace
+
+bool receiveVisual(Visual const& visual) {
+    if (!active) return false;
+    std::scoped_lock lock(visualMutex);
+    if (!visual.lifetime) casts.erase(visual.owner);
+    else casts.insert_or_assign(visual.owner, visual);
+    return true;
+}
 
 void tick(LocalPlayer& player) {
     std::vector<Visual> frame;
